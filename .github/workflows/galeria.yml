@@ -1,0 +1,40 @@
+# Sube a la publicación «fondos» las creaciones de la carpeta «creados» que falten, y comprueba que cada línea del índice cuadra con su archivo.
+name: Galería
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: galeria
+
+jobs:
+  galeria:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Subir lo que falte
+        run: |
+          gh release view fondos --json assets --jq '.assets[].name' | sort > hay.txt
+          for f in creados/*.crea; do n=$(basename "$f"); grep -qxF "$n" hay.txt || gh release upload fondos "$f"; done
+      - name: Comprobar el índice
+        run: |
+          gh api "repos/$GH_REPO/releases/tags/fondos" --jq '.assets[]|[.name,.size,.digest]|@tsv' > hay.txt
+          python3 - <<'P'
+          import hashlib, os
+          hay = {n: (int(s), d) for n, s, d in (l.rstrip('\n').split('\t') for l in open('hay.txt'))}; mal = 0
+          for l in open('indice.tsv', encoding='utf-8'):
+              c = l.rstrip('\n').split('\t')
+              if c[0] == '#version': continue
+              f = c[0] + {'video': '.mp4', 'imagen': '.jpg', 'creado': '.crea'}[c[1]]; m = f'miniaturas/{c[0]}.jpg'; s, d = hay.get(f, (0, ''))
+              bien = len(c) == 16 and s == int(c[9]) and d in ('', 'sha256:' + c[10]) and os.path.exists(m) and os.path.getsize(m) == int(c[11]) and hashlib.sha256(open(m, 'rb').read()).hexdigest() == c[12]
+              if not bien: mal += 1; print('::error::No cuadra', c[0])
+          raise SystemExit(mal > 0)
+          P

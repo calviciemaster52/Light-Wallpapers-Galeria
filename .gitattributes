@@ -1,0 +1,3 @@
+*.tsv text eol=lf
+*.crea binary
+*.jpg binary
